@@ -3,7 +3,7 @@ from packing_utils import *
 import numpy as np
 
 class ENM:
-    def __init__(self,net,k=None,l0=None):
+    def __init__(self,net,k=None,l0=None,delta=0):
         self.dim=net.dim
         self.n=net.n
         self.pts=net.pts
@@ -22,10 +22,43 @@ class ENM:
             l0 = np.zeros(self.ne)
             for ide,(i,j) in enumerate(self.edges):
                 l0[ide]=np.linalg.norm(net.pts[i]-net.pts[j])
+                if delta != 0:
+                    ran = np.random.uniform(-delta, delta)
+                    l0[ide] *= (1 + ran)
             self.l0=l0
         else:
             self.l0 = np.asarray(l0)
             assert self.l0.size == self.ne
+
+    def save(self, filename, current=True):
+        '''Write the elastic network to a text file.
+
+        Format:
+            dim
+            n
+            x1 y1 (z1)          # n lines, dim coordinates each
+            ...
+            ne
+            i j k l0            # ne lines: node pair, stiffness, rest length
+            ...
+
+        Parameters
+        ----------
+        filename : str
+            Path of the text file to write.
+        current : bool, optional
+            If True (default), write the current positions self.pts;
+            otherwise the reference positions self.pts0.
+        '''
+        pts = np.asarray(self.pts if current else self.pts0)[:, :self.dim]
+        with open(filename, 'w') as f:
+            f.write(f'{self.dim}\n')
+            f.write(f'{self.n}\n')
+            for p in pts:
+                f.write(' '.join(f'{x:.15g}' for x in p) + '\n')
+            f.write(f'{self.ne}\n')
+            for (i, j), k, l0 in zip(self.edges, self.k, self.l0):
+                f.write(f'{i:d} {j:d} {k:.15g} {l0:.15g}\n')
 
 
     def plot_interactive(self, edges_a=None, nodes_a=None, nodes_b=None):
