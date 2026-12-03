@@ -33,6 +33,31 @@ class AlloNet(ENM):
                 assert outidi < self.ne
                 self.output.append([outidi, outvalue, self.l0[outidi]])
 
+    def save_task(self, dir, one_based=True):
+        """Write the source/target task to dir/input.txt and dir/output.txt.
+
+        Format of each file (read by the Julia load_task):
+            n
+            edge strain l0      # n lines
+            ...
+
+        Parameters
+        ----------
+        dir : str
+            Directory to write into (created if missing).
+        one_based : bool, optional
+            If True (default), write bond indices + 1 so they index the
+            bond list directly in Julia. Set False to keep Python's 0-based indices.
+        """
+        import os
+        os.makedirs(dir, exist_ok=True)
+        shift = 1 if one_based else 0
+        for name, pairs in (("input.txt", self.input), ("output.txt", self.output)):
+            with open(os.path.join(dir, name), "w") as f:
+                f.write(f"{len(pairs)}\n")
+                for edge, st, l0 in pairs:
+                    f.write(f"{int(edge) + shift:d} {st:.15g} {l0:.15g}\n")
+
     def _find_bond(self, i, j, k_new=1.0, l0_new=None):
         """Return (index, is_new). Appends the bond at the end if absent."""
         if getattr(self, '_eidx', None) is None:
