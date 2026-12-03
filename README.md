@@ -7,8 +7,8 @@ The code has three layers, each building on the one before:
 | File | Class | What it does |
 |---|---|---|
 | `packing_utils.py` | `Packing` | Simulates a bidisperse soft-sphere packing in 2D or 3D and extracts its contact network |
-| `ENM_utils.py` | `ENM` | Turns a contact network into an elastic network model (stiffnesses `k`, rest lengths `l0`), with interactive 3D plotting |
-| `Allostery_utils.py` | `AlloNet` | Adds source (input) and target (output) bonds, and builds the Hessian and rigidity matrix |
+| `ENM_utils.py` | `ENM` | Turns a contact network into an elastic network model (stiffnesses `k`, rest lengths `l0`), with optional random rest-length disorder, saving to file and interactive 3D plotting |
+| `Allostery_utils.py` | `AlloNet` | Adds source (input) and target (output) bonds, builds the Hessian and rigidity matrix, and saves the task to file |
 
 ## Installation
 
@@ -50,6 +50,18 @@ print("target strain:", (R @ u)[e_out] / l0_out)
 fig = allo.plot_interactive(nodes_a=list(allo.edges[e_in]),
                             nodes_b=list(allo.edges[e_out]))
 fig.show()
+
+# 5. Save the network and the task (e.g. for the Julia code)
+allo.save_task("task")         # task/input.txt and task/output.txt (creates task/)
+allo.save("task/enm.txt")      # network: positions, bonds, k, l0
+```
+
+To start from a stressed network, give the rest lengths random disorder:
+
+```python
+from ENM_utils import ENM
+np.random.seed(0)
+enm = ENM(net, delta=0.05)     # each l0 = contact length × (1 + U[-0.05, 0.05])
 ```
 
 ## How it works
@@ -73,9 +85,18 @@ i j            # n_edges lines
 ```
 
 ### `ENM`: the elastic network
-`ENM(net, k=None, l0=None)` places a central-force spring on every contact.
+`ENM(net, k=None, l0=None, delta=0)` places a central-force spring on every contact.
 - **Stiffnesses:** default to 1.
 - **Rest lengths:** default to the contact distances, so the starting network is **unstressed**. You can pass your own `k` and `l0` to model a prestressed or tuned network.
+- **Rest-length disorder:** if `delta` is nonzero and `l0` is not given, each bond's rest length is set to its contact distance × (1 + r), with a separate r drawn uniformly from [−delta, delta] for each bond. The network then starts **prestressed**. The draws use NumPy's global random state, so call `np.random.seed(...)` first for reproducible networks. `delta` is ignored when you pass `l0`.
+- **Saving:** `save(filename, current=True)` writes the network to a text file. Positions are `pts` by default, or the reference positions `pts0` when `current=False`. Each position line has exactly `dim` coordinates, so 2D networks are written without the padding `z = 0`:
+  ```
+  dim
+  n
+  x y (z)          # n lines
+  n_edges
+  i j k l0         # n_edges lines: node pair (0-based), stiffness, rest length
+  ```
 - **Plotting:** `plot_interactive(edges_a, nodes_a, nodes_b)` returns a Plotly 3D figure. It highlights the bonds in `edges_a` and two node groups.
 
 ### `AlloNet`: sources and targets
@@ -92,6 +113,14 @@ i j            # n_edges lines
   - Source and target bonds are given stiffness 0 by default, or `kin`/`kout` if set.
   - Their rest lengths can be overridden with `l0in`/`l0out`.
 - **Rigidity matrix:** `rigidity_matrix(current=False)` returns the `n_edges × dim·n` compatibility matrix. Rows are unit bond vectors. It uses the reference positions `pts0`, or `pts` when `current=True`.
+- **Saving the task:** `save_task(dir, one_based=True)` writes `dir/input.txt` and `dir/output.txt`, creating `dir` if needed. This is the format read by `load_task` in the Julia code:
+  ```
+  n
+  bond_index strain l0     # n lines
+  ```
+  By default, bond indices are written **1-based** so they can index the bond list directly in Julia. Use `one_based=False` to keep Python's 0-based indices.
+- **Saving the network:** `AlloNet` inherits `save` from `ENM`. Call it *after* building the `AlloNet`: any source or target bonds it added are only in the network from then on, and the task file refers to them. Bonds are written with their stored `k`, not with the zeroed or `kin`/`kout` stiffness that `jacobian_matrix` uses.
+- **No `delta` option yet:** `AlloNet` passes only `(net, k, l0)` to `ENM`, so rest-length disorder can't be set from `AlloNet` at the moment.
 
 ## Notes
 - `_edge_edge_distance` calls `nx.shortest_path_length(..., weight='length')`. Contact bonds have no `length` attribute, so NetworkX counts each of them as 1. In practice, pairs are spaced by **hop count**, except where a newly added bond (which does have a length) lies on the path.
